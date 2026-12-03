@@ -241,6 +241,50 @@ class HandoffTests(unittest.TestCase):
         self.assertEqual(result['replaced'], 0)
         self.assertEqual(invoice.status, 'matched')
 
+    def test_internal_invoice_can_match_and_stays_out_of_exports(self):
+        from web.routers.invoices import match_invoice
+        from web.schemas.invoices import MatchRequest
+        invoice = self.invoice(paired=False, include_in_export=False, status='reference', amount=10)
+        transaction = Transaction(id='internal-tx', user_id=self.user.id, date=date(2026, 8, 10), amount=-10, type='expense', status='unmatched')
+        self.db.add(transaction)
+        self.db.commit()
+        matching = MatchingService(self.db, self.user.id)
+        self.assertIn(invoice.id, [i.id for i, score in matching.suggest_matches_for_transaction(transaction)])
+        match_invoice(invoice.id, MatchRequest(transaction_id=transaction.id), self.user, self.db)
+        self.assertEqual(invoice.status, 'matched')
+        self.assertEqual(transaction.status, 'matched')
+        self.assertFalse(invoice.include_in_export)
+        self.assertEqual(_get_exportable_invoices(self.db, self.user.id, 2026, 8), [])
+        listed = list_invoices('2026-08', 'reference', None, self.user, self.db)
+        self.assertIn(invoice.id, [i.id for i in listed.invoices])
+        update_invoice(invoice.id, InvoiceUpdate(include_in_export=False, comment='Private copy'), self.user, self.db)
+        self.assertEqual(invoice.status, 'matched')
+        self.assertEqual(invoice.transaction_id, transaction.id)
+        matching.unmatch_invoice(invoice.id)
+        self.assertEqual(invoice.status, 'reference')
+        self.assertEqual(transaction.status, 'unmatched')
+        self.assertFalse(invoice.include_in_export)
+
+    def test_export_exclusion_preserves_existing_match(self):
+        invoice = self.invoice()
+        update_invoice(invoice.id, InvoiceUpdate(include_in_export=False), self.user, self.db)
+        self.assertEqual(invoice.status, 'matched')
+        self.assertEqual(invoice.transaction_id, 'one')
+        self.assertEqual(_get_exportable_invoices(self.db, self.user.id, 2026, 8), [])
+        update_invoice(invoice.id, InvoiceUpdate(include_in_export=True), self.user, self.db)
+        self.assertEqual(invoice.status, 'matched')
+
+    def test_attachment_cannot_be_matched_as_an_internal_invoice(self):
+        parent = self.invoice()
+        attachment = self.invoice('attachment', paired=False, include_in_export=False, status='reference', parent_invoice_id=parent.id, attachment_index=1)
+        transaction = Transaction(id='attachment-tx', user_id=self.user.id, date=date(2026, 8, 10), amount=-10, type='expense', status='unmatched')
+        self.db.add(transaction)
+        self.db.commit()
+        matching = MatchingService(self.db, self.user.id)
+        self.assertNotIn(attachment.id, [i.id for i, score in matching.suggest_matches_for_transaction(transaction)])
+        with self.assertRaises(ValueError):
+            matching.match_invoice_to_transaction(attachment.id, transaction.id)
+
 
 if __name__ == '__main__':
     unittest.main()

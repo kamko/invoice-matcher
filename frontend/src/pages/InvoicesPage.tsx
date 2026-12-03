@@ -627,14 +627,6 @@ export function InvoicesPage() {
       showApiError(new Error('Select a vehicle'), 'Update invoice')
       return
     }
-    if (selectedInvoice.transaction_id && !editIncludeInExport) {
-      showApiError(
-        new Error('Unmatch this document before excluding it from accountant export'),
-        'Update invoice'
-      )
-      return
-    }
-
     // Use the generated preview filename
     const newFilename = previewFilename
     const filenameChanged = newFilename !== selectedInvoice.filename
@@ -1003,7 +995,7 @@ export function InvoicesPage() {
                                   <Upload className="mr-2 h-4 w-4" /> Replace PDF
                                 </DropdownMenuItem>
                               )}
-                              {inv.status === 'unmatched' && inv.include_in_export && (
+                              {!inv.transaction_id && ['unmatched', 'reference'].includes(inv.status) && (
                                 <DropdownMenuItem onSelect={() => { setSelectedInvoice(inv); setShowMatchModal(true) }}>
                                   <CreditCard className="mr-2 h-4 w-4" /> Match to transaction
                                 </DropdownMenuItem>

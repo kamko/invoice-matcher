@@ -181,8 +181,9 @@ class MatchingService:
         candidates = []
 
         for invoice in self._invoice_query().filter(
-            Invoice.status == 'unmatched',
-            Invoice.include_in_export.is_(True),
+            Invoice.status.in_(['unmatched', 'reference']),
+            Invoice.transaction_id.is_(None),
+            Invoice.parent_invoice_id.is_(None),
         ).all():
             # Check type compatibility
             if not self._is_compatible(invoice, transaction):
@@ -234,8 +235,8 @@ class MatchingService:
             raise ValueError(f"Invoice {invoice_id} not found")
         if not transaction:
             raise ValueError(f"Transaction {transaction_id} not found")
-        if not invoice.include_in_export:
-            raise ValueError("Internal reference files cannot be matched")
+        if invoice.parent_invoice_id is not None:
+            raise ValueError("Match the primary invoice instead of its attachment")
 
         if invoice.transaction_id:
             raise ValueError("Invoice already matched")
@@ -273,7 +274,7 @@ class MatchingService:
 
         invoice.transaction_id = None
         if invoice.status != 'exported':
-            invoice.status = 'unmatched'
+            invoice.status = 'unmatched' if invoice.include_in_export else 'reference'
 
         if transaction:
             transaction.status = 'unmatched'
