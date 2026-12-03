@@ -111,6 +111,8 @@ def list_invoices(
 
     if status == 'exportable':
         query = query.filter(*exportable_conditions(user.id))
+    elif status == 'reference':
+        query = query.filter(Invoice.include_in_export.is_(False))
     elif status:
         query = query.filter(Invoice.status == status)
 
@@ -663,21 +665,15 @@ def update_invoice(
             detail="Vehicle registration is required for a vehicle expense",
         )
 
-    if update_data.get("include_in_export") is False and invoice.transaction_id:
-        raise HTTPException(
-            status_code=400,
-            detail="Unmatch this document before excluding it from accountant export",
-        )
-
     if update_data.get("is_vehicle_expense") is False:
         update_data["vehicle_id"] = None
         update_data["vehicle_registration"] = None
 
     if "include_in_export" in update_data:
         if update_data["include_in_export"] and not invoice.include_in_export:
-            update_data["status"] = "unmatched"
+            update_data["status"] = "matched" if invoice.transaction_id else "unmatched"
         elif not update_data["include_in_export"]:
-            update_data["status"] = "reference"
+            update_data["status"] = "matched" if invoice.transaction_id else "reference"
     if exported is not None:
         if exported:
             if not update_data.get("include_in_export", invoice.include_in_export):
@@ -685,8 +681,8 @@ def update_invoice(
             update_data["status"] = "exported"
         elif invoice.status == "exported":
             update_data["status"] = (
-                "reference" if not update_data.get("include_in_export", invoice.include_in_export)
-                else "matched" if invoice.transaction_id
+                "matched" if invoice.transaction_id
+                else "reference" if not update_data.get("include_in_export", invoice.include_in_export)
                 else "cash" if update_data.get("payment_type", invoice.payment_type) == "cash"
                 else "unmatched"
             )
@@ -836,12 +832,6 @@ def match_invoice(
     ).first()
     if not invoice_record:
         raise HTTPException(status_code=404, detail="Invoice not found")
-    if not invoice_record.include_in_export:
-        raise HTTPException(
-            status_code=400,
-            detail="Internal reference files cannot be matched to bank transactions",
-        )
-
     matching = MatchingService(db, user.id)
 
     try:
